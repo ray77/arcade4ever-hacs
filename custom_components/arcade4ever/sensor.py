@@ -41,7 +41,9 @@ async def async_setup_entry(
     coordinator: Arcade4EverCoordinator = hass.data[DOMAIN][entry.entry_id]
     entities: list[SensorEntity] = [
         PlayersInGameSensor(coordinator, entry),
+        PlayersInGameCountSensor(coordinator, entry),
         LoggedInUsersSensor(coordinator, entry),
+        LoggedInUsersCountSensor(coordinator, entry),
         TopBeaterTodaySensor(coordinator, entry),
         LastHighscoreBeatSensor(coordinator, entry),
         LastShoutSensor(coordinator, entry),
@@ -154,6 +156,55 @@ class LoggedInUsersSensor(_Base):
             "users": items,
             "window_minutes": self._payload("online_users").get("window_minutes"),
             "summary": "Users logged in to arcade4ever.net (session active).",
+        }
+
+
+class LoggedInUsersCountSensor(_Base):
+    """Pure numeric count of currently logged-in users.
+
+    Companion to LoggedInUsersSensor — that one's state is the name
+    list (capped + truncated), this one is the raw integer so it can
+    drive numeric automations, gauges, statistics graphs etc.
+    """
+
+    _attr_name = "Logged In Users Count"
+    _attr_icon = "mdi:counter"
+    _attr_native_unit_of_measurement = "users"
+    _attr_state_class = "measurement"
+
+    def __init__(self, c, e):
+        super().__init__(c, e, "online_users_count")
+
+    @property
+    def native_value(self) -> int:
+        return len(self._items("online_users"))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {
+            "window_minutes": self._payload("online_users").get("window_minutes"),
+        }
+
+
+class PlayersInGameCountSensor(_Base):
+    """Pure numeric count of users currently in an open game session."""
+
+    _attr_name = "Players In Game Count"
+    _attr_icon = "mdi:counter"
+    _attr_native_unit_of_measurement = "players"
+    _attr_state_class = "measurement"
+
+    def __init__(self, c, e):
+        super().__init__(c, e, "active_players_count")
+
+    @property
+    def native_value(self) -> int:
+        return len(self._items("active_players"))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {
+            "window_minutes": self._payload("active_players").get("window_minutes"),
         }
 
 

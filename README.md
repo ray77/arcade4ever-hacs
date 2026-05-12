@@ -12,7 +12,9 @@ live arcade stats as sensors.
 | Entity | State | Attributes |
 |---|---|---|
 | `sensor.arcade4ever_players_in_game` | comma-joined `Name (Game)` of players in an open game session (15 min window, counts session if either `started_at` OR latest heartbeat is within the window), or `—` | `count`, `players[]`, `window_minutes` |
+| `sensor.arcade4ever_players_in_game_count` | integer count of the above (for gauges, statistics, numeric automations) | `window_minutes` |
 | `sensor.arcade4ever_logged_in_users` | first 10 names of users with an active login session (5 min window), with `+N more` appended when the list is longer, or `—` | `count`, `users[]`, `window_minutes` |
+| `sensor.arcade4ever_logged_in_users_count` | integer count of the above | `window_minutes` |
 | `sensor.arcade4ever_top_beater_today` | `Player (N beats)` — the user with the most new personal bests today | `top_user`, `top_beats`, `leaderboard[]`, `count` |
 | `sensor.arcade4ever_last_highscore_beat` | `Player — Game (score)` for the latest personal-best event | `player`, `game`, `game_slug`, `score`, `beaten_at`, `events[]` |
 | `sensor.arcade4ever_last_shout` | `Author: Message` of the newest shout (system messages excluded) | `author`, `message`, `created_at`, `shouts[]` |

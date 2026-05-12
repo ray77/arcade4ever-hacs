@@ -1,7 +1,7 @@
 {
   "domain": "arcade4ever",
   "name": "arcade4ever",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "documentation": "https://github.com/ray77/arcade4ever-hacs",
   "issue_tracker": "https://github.com/ray77/arcade4ever-hacs/issues",
   "codeowners": ["@ray77"],
