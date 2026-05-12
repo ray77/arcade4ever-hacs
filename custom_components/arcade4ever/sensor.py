@@ -5,12 +5,21 @@ from typing import Any
 
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import Arcade4EverCoordinator
+
+# HA state column is limited to 255 chars — names + games can blow past
+# that with many concurrent players, so truncate consistently.
+_STATE_MAX = 250
+_EMPTY = "—"
+
+
+def _truncate(s: str) -> str:
+    return s if len(s) <= _STATE_MAX else s[: _STATE_MAX - 1] + "…"
 
 
 async def async_setup_entry(
@@ -21,8 +30,8 @@ async def async_setup_entry(
     coordinator: Arcade4EverCoordinator = hass.data[DOMAIN][entry.entry_id]
     async_add_entities(
         [
-            ActivePlayersSensor(coordinator, entry),
-            OnlineUsersSensor(coordinator, entry),
+            PlayersInGameSensor(coordinator, entry),
+            LoggedInUsersSensor(coordinator, entry),
             TopScoreTodaySensor(coordinator, entry),
             LastHighscoreBeatSensor(coordinator, entry),
             LastShoutSensor(coordinator, entry),
@@ -35,7 +44,12 @@ class _Base(CoordinatorEntity[Arcade4EverCoordinator], SensorEntity):
 
     _attr_has_entity_name = True
 
-    def __init__(self, coordinator: Arcade4EverCoordinator, entry: ConfigEntry, key: str) -> None:
+    def __init__(
+        self,
+        coordinator: Arcade4EverCoordinator,
+        entry: ConfigEntry,
+        key: str,
+    ) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{entry.entry_id}_{key}"
         self._attr_device_info = {
@@ -60,16 +74,26 @@ class _Base(CoordinatorEntity[Arcade4EverCoordinator], SensorEntity):
         return []
 
 
-class ActivePlayersSensor(_Base):
-    _attr_name = "Active Players"
+class PlayersInGameSensor(_Base):
+    """Who is actively playing a game right now (open session + heartbeat)."""
+
+    _attr_name = "Players In Game"
     _attr_icon = "mdi:gamepad-variant"
 
     def __init__(self, c, e):
         super().__init__(c, e, "active_players")
 
     @property
-    def native_value(self) -> int:
-        return len(self._items("active_players"))
+    def native_value(self) -> str:
+        items = self._items("active_players")
+        if not items:
+            return _EMPTY
+        parts = []
+        for it in items:
+            name = (it.get("name") or "?").strip()
+            game = (it.get("game_title") or it.get("game_slug") or "").strip()
+            parts.append(f"{name} ({game})" if game else name)
+        return _truncate(", ".join(parts))
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -78,33 +102,41 @@ class ActivePlayersSensor(_Base):
             "count": len(items),
             "players": items,
             "window_minutes": self._payload("active_players").get("window_minutes"),
+            "summary": "Users currently in an open game session.",
         }
 
 
-class OnlineUsersSensor(_Base):
-    _attr_name = "Online Users"
+class LoggedInUsersSensor(_Base):
+    """Users with an active login session (may not be playing)."""
+
+    _attr_name = "Logged In Users"
     _attr_icon = "mdi:account-multiple"
 
     def __init__(self, c, e):
         super().__init__(c, e, "online_users")
 
     @property
-    def native_value(self) -> int:
-        p = self._payload("online_users")
-        data = p.get("data") or {}
-        if isinstance(data, dict) and "count" in data:
-            return int(data["count"])
-        return len(self._items("online_users"))
+    def native_value(self) -> str:
+        items = self._items("online_users")
+        if not items:
+            return _EMPTY
+        names = [(it.get("name") or "?").strip() for it in items]
+        return _truncate(", ".join(names))
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
+        items = self._items("online_users")
         return {
-            "users": self._items("online_users"),
+            "count": len(items),
+            "users": items,
             "window_minutes": self._payload("online_users").get("window_minutes"),
+            "summary": "Users logged in to arcade4ever.net (session active).",
         }
 
 
 class TopScoreTodaySensor(_Base):
+    """Highest single score recorded today, with player + game in state."""
+
     _attr_name = "Top Score Today"
     _attr_icon = "mdi:trophy"
 
@@ -112,12 +144,15 @@ class TopScoreTodaySensor(_Base):
         super().__init__(c, e, "highscores_today")
 
     @property
-    def native_value(self) -> int | None:
+    def native_value(self) -> str:
         items = self._items("highscores_today")
         if not items:
-            return None
-        # The endpoint already orders by score DESC.
-        return int(items[0].get("score") or 0)
+            return _EMPTY
+        top = items[0]
+        name = (top.get("name") or "?").strip()
+        game = (top.get("game_title") or top.get("game_slug") or "?").strip()
+        score = int(top.get("score") or 0)
+        return _truncate(f"{name} — {game} ({score:,})".replace(",", "."))
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -127,6 +162,7 @@ class TopScoreTodaySensor(_Base):
             "top_player": top.get("name"),
             "top_game": top.get("game_title"),
             "top_game_slug": top.get("game_slug"),
+            "top_score": top.get("score"),
             "top_achieved_at": top.get("achieved_at"),
             "scores": items,
             "count": len(items),
@@ -134,6 +170,8 @@ class TopScoreTodaySensor(_Base):
 
 
 class LastHighscoreBeatSensor(_Base):
+    """The most recent personal-best event (player set a new PB)."""
+
     _attr_name = "Last Highscore Beat"
     _attr_icon = "mdi:medal"
 
@@ -141,14 +179,14 @@ class LastHighscoreBeatSensor(_Base):
         super().__init__(c, e, "highscore_beats")
 
     @property
-    def native_value(self) -> str | None:
+    def native_value(self) -> str:
         items = self._items("highscore_beats")
         if not items:
-            return None
+            return _EMPTY
         first = items[0]
-        name = first.get("name") or "?"
-        game = first.get("game_title") or first.get("game_slug") or "?"
-        return f"{name} — {game}"
+        name = (first.get("name") or "?").strip()
+        game = (first.get("game_title") or first.get("game_slug") or "?").strip()
+        return _truncate(f"{name} — {game}")
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -158,14 +196,15 @@ class LastHighscoreBeatSensor(_Base):
             "player": first.get("name"),
             "game": first.get("game_title"),
             "game_slug": first.get("game_slug"),
-            "score": first.get("score"),
-            "beat_at": first.get("created_at") or first.get("achieved_at"),
+            "beaten_at": first.get("beaten_at"),
             "events": items,
             "count": len(items),
         }
 
 
 class LastShoutSensor(_Base):
+    """The newest non-system shout."""
+
     _attr_name = "Last Shout"
     _attr_icon = "mdi:chat"
 
@@ -173,17 +212,14 @@ class LastShoutSensor(_Base):
         super().__init__(c, e, "recent_shouts")
 
     @property
-    def native_value(self) -> str | None:
+    def native_value(self) -> str:
         items = self._items("recent_shouts")
         if not items:
-            return None
+            return _EMPTY
         first = items[0]
-        author = first.get("author") or "?"
+        author = (first.get("author") or "?").strip()
         msg = (first.get("message") or "").strip()
-        # HA state column truncates around 255 chars; trim message preview.
-        if len(msg) > 200:
-            msg = msg[:197] + "…"
-        return f"{author}: {msg}" if msg else author
+        return _truncate(f"{author}: {msg}" if msg else author)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:

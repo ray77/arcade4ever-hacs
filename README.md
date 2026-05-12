@@ -7,11 +7,13 @@ live arcade stats as sensors.
 
 | Entity | State | Attributes |
 |---|---|---|
-| `sensor.arcade4ever_active_players` | count of currently active players (15 min window) | `players[]`, `window_minutes` |
-| `sensor.arcade4ever_online_users` | count of logged-in users (5 min window) | `users[]`, `window_minutes` |
-| `sensor.arcade4ever_top_score_today` | top score achieved today | `top_player`, `top_game`, `scores[]` |
-| `sensor.arcade4ever_last_highscore_beat` | latest "new personal best" event | `player`, `game`, `score`, `beat_at`, `events[]` |
-| `sensor.arcade4ever_last_shout` | author + message of newest shout (system messages excluded) | `author`, `message`, `created_at`, `shouts[]` |
+| `sensor.arcade4ever_players_in_game` | comma-joined `Name (Game)` of players in an open game session (15 min window), or `—` | `count`, `players[]`, `window_minutes` |
+| `sensor.arcade4ever_logged_in_users` | comma-joined names of users with an active login session (5 min window), or `—` | `count`, `users[]`, `window_minutes` |
+| `sensor.arcade4ever_top_score_today` | `Player — Game (score)` for the day's top score | `top_player`, `top_game`, `top_score`, `top_achieved_at`, `scores[]` |
+| `sensor.arcade4ever_last_highscore_beat` | `Player — Game` for the latest personal-best event | `player`, `game`, `beaten_at`, `events[]` |
+| `sensor.arcade4ever_last_shout` | `Author: Message` of the newest shout (system messages excluded) | `author`, `message`, `created_at`, `shouts[]` |
+
+**Players In Game** vs **Logged In Users** are different: the first requires an open `game_sessions` row + heartbeat (actually playing); the second only requires a live login cookie (could be reading the leaderboard).
 
 ## Installation via HACS
 
