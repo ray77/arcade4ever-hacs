@@ -21,6 +21,8 @@ ENDPOINTS = (
     "highscore_beats",
     "online_users",
     "recent_shouts",
+    "top_beaters_today",
+    "top_players",
 )
 
 ATTR_LAST_UPDATE = "last_update"

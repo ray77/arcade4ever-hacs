@@ -17,9 +17,20 @@ from .coordinator import Arcade4EverCoordinator
 _STATE_MAX = 250
 _EMPTY = "—"
 
+# Cap for the "Logged In Users" state string. Beyond this we show
+# the first N names then "+M more" so HA's state column doesn't
+# overflow and the dashboard stays readable. Server doesn't filter
+# admins (only is_banned), so admin99 etc. appear when logged in.
+_LOGGED_IN_NAME_CAP = 10
+
 
 def _truncate(s: str) -> str:
     return s if len(s) <= _STATE_MAX else s[: _STATE_MAX - 1] + "…"
+
+
+def _fmt_int(n: int) -> str:
+    """German-style thousand separator (dots)."""
+    return f"{n:,}".replace(",", ".")
 
 
 async def async_setup_entry(
@@ -28,15 +39,18 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     coordinator: Arcade4EverCoordinator = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities(
-        [
-            PlayersInGameSensor(coordinator, entry),
-            LoggedInUsersSensor(coordinator, entry),
-            TopScoreTodaySensor(coordinator, entry),
-            LastHighscoreBeatSensor(coordinator, entry),
-            LastShoutSensor(coordinator, entry),
-        ]
-    )
+    entities: list[SensorEntity] = [
+        PlayersInGameSensor(coordinator, entry),
+        LoggedInUsersSensor(coordinator, entry),
+        TopBeaterTodaySensor(coordinator, entry),
+        LastHighscoreBeatSensor(coordinator, entry),
+        LastShoutSensor(coordinator, entry),
+    ]
+    # Top 1..5 from the global leaderboard. Fresh unique_ids — these
+    # are new in 0.3.0 so HA registers them as never-seen entities.
+    for idx in range(1, 6):
+        entities.append(TopPlayerSensor(coordinator, entry, idx))
+    async_add_entities(entities)
 
 
 class _Base(CoordinatorEntity[Arcade4EverCoordinator], SensorEntity):
@@ -107,7 +121,12 @@ class PlayersInGameSensor(_Base):
 
 
 class LoggedInUsersSensor(_Base):
-    """Users with an active login session (may not be playing)."""
+    """Users with an active login session (may not be playing).
+
+    The state caps at the first N names and appends "+M more" if the
+    full list is longer, so it stays under HA's 255-char limit even
+    when 30+ users are logged in. Full list is still in attributes.
+    """
 
     _attr_name = "Logged In Users"
     _attr_icon = "mdi:account-multiple"
@@ -121,7 +140,11 @@ class LoggedInUsersSensor(_Base):
         if not items:
             return _EMPTY
         names = [(it.get("name") or "?").strip() for it in items]
-        return _truncate(", ".join(names))
+        if len(names) <= _LOGGED_IN_NAME_CAP:
+            return _truncate(", ".join(names))
+        head = names[:_LOGGED_IN_NAME_CAP]
+        extra = len(names) - _LOGGED_IN_NAME_CAP
+        return _truncate(", ".join(head) + f" +{extra} more")
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -134,46 +157,51 @@ class LoggedInUsersSensor(_Base):
         }
 
 
-class TopScoreTodaySensor(_Base):
-    """Highest single score recorded today, with player + game in state."""
+class TopBeaterTodaySensor(_Base):
+    """Top user by number of personal-best events posted today.
 
-    _attr_name = "Top Score Today"
-    _attr_icon = "mdi:trophy"
+    Replaces 0.2.x's TopScoreToday. Fresh unique_id key so HA does
+    not restore stale state from the previous sensor.
+    """
+
+    _attr_name = "Top Beater Today"
+    _attr_icon = "mdi:medal"
 
     def __init__(self, c, e):
-        super().__init__(c, e, "highscores_today")
+        super().__init__(c, e, "top_beater_today")
 
     @property
     def native_value(self) -> str:
-        items = self._items("highscores_today")
+        items = self._items("top_beaters_today")
         if not items:
             return _EMPTY
         top = items[0]
         name = (top.get("name") or "?").strip()
-        game = (top.get("game_title") or top.get("game_slug") or "?").strip()
-        score = int(top.get("score") or 0)
-        return _truncate(f"{name} — {game} ({score:,})".replace(",", "."))
+        beats = int(top.get("beats_today") or 0)
+        return _truncate(f"{name} ({beats} beats)")
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        items = self._items("highscores_today")
+        items = self._items("top_beaters_today")
         top = items[0] if items else {}
         return {
-            "top_player": top.get("name"),
-            "top_game": top.get("game_title"),
-            "top_game_slug": top.get("game_slug"),
-            "top_score": top.get("score"),
-            "top_achieved_at": top.get("achieved_at"),
-            "scores": items,
+            "top_user": top.get("name"),
+            "top_beats": top.get("beats_today"),
+            "leaderboard": items,
             "count": len(items),
+            "summary": "Users ranked by count of new personal bests today.",
         }
 
 
 class LastHighscoreBeatSensor(_Base):
-    """The most recent personal-best event (player set a new PB)."""
+    """The most recent personal-best event (player set a new PB).
+
+    State now includes the score: `Loser — Galaga (12.345)`. Score
+    comes from the API (PB at the moment the shout fired).
+    """
 
     _attr_name = "Last Highscore Beat"
-    _attr_icon = "mdi:medal"
+    _attr_icon = "mdi:medal-outline"
 
     def __init__(self, c, e):
         super().__init__(c, e, "highscore_beats")
@@ -186,7 +214,14 @@ class LastHighscoreBeatSensor(_Base):
         first = items[0]
         name = (first.get("name") or "?").strip()
         game = (first.get("game_title") or first.get("game_slug") or "?").strip()
-        return _truncate(f"{name} — {game}")
+        score = first.get("score")
+        if score is None:
+            return _truncate(f"{name} — {game}")
+        try:
+            score_int = int(score)
+        except (TypeError, ValueError):
+            return _truncate(f"{name} — {game}")
+        return _truncate(f"{name} — {game} ({_fmt_int(score_int)})")
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -196,6 +231,7 @@ class LastHighscoreBeatSensor(_Base):
             "player": first.get("name"),
             "game": first.get("game_title"),
             "game_slug": first.get("game_slug"),
+            "score": first.get("score"),
             "beaten_at": first.get("beaten_at"),
             "events": items,
             "count": len(items),
@@ -231,4 +267,70 @@ class LastShoutSensor(_Base):
             "created_at": first.get("created_at"),
             "shouts": items,
             "count": len(items),
+        }
+
+
+# ---------------------------------------------------------------------------
+# Global leaderboard top 1..5
+# ---------------------------------------------------------------------------
+
+# Icons per rank — gold trophy at #1, then numbered medallions for 2–5.
+_TOP_ICONS = {
+    1: "mdi:trophy",
+    2: "mdi:numeric-2-circle",
+    3: "mdi:numeric-3-circle",
+    4: "mdi:numeric-4-circle",
+    5: "mdi:numeric-5-circle",
+}
+
+
+class TopPlayerSensor(_Base):
+    """One slot of the global top 5.
+
+    State: `Daukel — 88 (46 plays)` (name — rating (plays)).
+    Attributes carry the full payload row.
+    """
+
+    def __init__(self, coordinator, entry, rank: int):
+        super().__init__(coordinator, entry, f"top_player_{rank}")
+        self._rank = rank
+        self._attr_name = f"Top Player #{rank}"
+        self._attr_icon = _TOP_ICONS.get(rank, "mdi:medal-outline")
+
+    def _row(self) -> dict[str, Any]:
+        items = self._items("top_players")
+        # Server already sorts by overall_rank_score DESC and caps at limit.
+        # We index by list position (1-based) rather than by row["rank"] so
+        # we always fill slots 1..5 contiguously even if a rank is missing.
+        idx = self._rank - 1
+        return items[idx] if 0 <= idx < len(items) else {}
+
+    @property
+    def native_value(self) -> str:
+        row = self._row()
+        if not row:
+            return _EMPTY
+        name = (row.get("name") or "?").strip()
+        try:
+            rating = int(row.get("rating") or 0)
+        except (TypeError, ValueError):
+            rating = 0
+        try:
+            plays = int(row.get("plays") or 0)
+        except (TypeError, ValueError):
+            plays = 0
+        return _truncate(f"{name} — {rating} ({plays} plays)")
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        row = self._row()
+        return {
+            "rank": row.get("rank"),
+            "user_id": row.get("user_id"),
+            "name": row.get("name"),
+            "rating": row.get("rating"),
+            "plays": row.get("plays"),
+            "games_qualified": row.get("games_qualified"),
+            "favorite_game": row.get("favorite_game"),
+            "badge_tier": row.get("badge_tier"),
         }
