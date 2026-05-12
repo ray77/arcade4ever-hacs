@@ -1,3 +1,7 @@
+<p align="center">
+  <img src=".brand/icon.png" alt="arcade4ever" width="160" height="160">
+</p>
+
 # arcade4ever HACS Integration
 
 Home Assistant integration for [arcade4ever.net](https://arcade4ever.net/) — exposes
