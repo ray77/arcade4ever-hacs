@@ -170,7 +170,6 @@ class LoggedInUsersCountSensor(_Base):
     _attr_name = "Logged In Users Count"
     _attr_icon = "mdi:counter"
     _attr_native_unit_of_measurement = "users"
-    _attr_state_class = "measurement"
 
     def __init__(self, c, e):
         super().__init__(c, e, "online_users_count")
@@ -192,6 +191,10 @@ class PlayersInGameCountSensor(_Base):
     _attr_name = "Players In Game Count"
     _attr_icon = "mdi:counter"
     _attr_native_unit_of_measurement = "players"
+    # state_class deliberately omitted: HA's "measurement" class triggers
+    # 5-minute mean aggregation + smoothed line chart with min/max bands,
+    # which is wrong for a discrete user count. Without state_class the
+    # history card renders raw step changes — what we actually want.
     _attr_state_class = "measurement"
 
     def __init__(self, c, e):
