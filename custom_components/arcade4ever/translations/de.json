@@ -1,0 +1,19 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "arcade4ever",
+        "description": "Gib das Admin-API-Secret von /admin/api_settings.php ein. Ohne wird der Benutzername maskiert.",
+        "data": {
+          "secret": "API Secret"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Verbindung zu arcade4ever.net fehlgeschlagen oder Secret abgelehnt."
+    },
+    "abort": {
+      "already_configured": "arcade4ever ist bereits konfiguriert."
+    }
+  }
+}
